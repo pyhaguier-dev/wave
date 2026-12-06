@@ -3,254 +3,249 @@
 <head>
 <meta charset="UTF-8">
 <title>Wave generator</title>
-
 <style>
 body{
-    font-family:Arial, sans-serif;
-    background:#202020;
-    color:white;
-    text-align:center;
-    padding:20px;
+  font-family:Arial, sans-serif;
+  background:#202020;
+  color:white;
+  text-align:center;
+  padding:20px;
 }
-
 textarea{
-    width:90%;
-    max-width:1000px;
-    height:120px;
-    font-size:18px;
-    padding:10px;
+  width:90%;
+  max-width:1000px;
+  height:120px;
+  font-size:18px;
+  padding:10px;
 }
-
+.controls-group {
+  margin: 15px 0;
+  font-size: 18px;
+}
+input[type="number"] {
+  font-size: 18px;
+  padding: 8px;
+  width: 220px;
+  text-align: center;
+}
 button{
-    font-size:20px;
-    padding:10px 25px;
-    margin:10px;
-    cursor:pointer;
+  font-size:20px;
+  padding:10px 25px;
+  margin:10px;
+  cursor:pointer;
 }
-
 #status{
-    margin-top:15px;
-    color:#00ff88;
+  margin-top:15px;
+  color:#00ff88;
+  font-size: 18px;
 }
 </style>
 </head>
-
 <body>
 
 <h2>Square Wave Frequency Mixer</h2>
 
-<p>
-Enter up to 50 frequencies separated by commas:
-</p>
+<p>Enter up to 50 frequencies separated by commas:</p>
 
 <textarea id="freqs">
-5170,3000,2720,2489,1800,1600,1550,1500,880,832,802,787,776,727,666,650,646,600,465,190,95,47.5,20,7.83,10000
-
+5170,3000,2720,2489,1800,1600,1550,1500,880,832,802,787,776,727,666,650,646,600,465,190,95,47.5,20,7.83,10000,396, 417, 528, 639, 741, 852, 963
 </textarea>
 
-<br>
+<div class="controls-group">
+  <label for="stepDuration">Step duration (ms): </label>
+  <input type="number" id="stepDuration" value="127.7139208173691" step="any" min="1">
+</div>
 
-<button onclick="playFrequencies()">PLAY</button>
+<button onclick="playFrequencies()">PLAY ALL (MIX)</button>
+<button onclick="playSequential()">PLAY ONE BY ONE (LOOP)</button>
 <button onclick="stopFrequencies()">STOP</button>
-<button onclick="exportWav()">EXPORT WAV (3 min)</button>
+<button onclick="exportWav()">EXPORT WAV (1 CYCLE)</button>
 
 <div id="status"></div>
 
 <script>
-
 let audioContext = null;
 let oscillators = [];
+let sequenceTimer = null;
 
-function getFrequencies()
-{
-    let txt = document.getElementById("freqs").value;
-
-    let freqs = txt
-        .split(",")
-        .map(x => parseFloat(x.trim()))
-        .filter(x => !isNaN(x) && x > 0);
-
-    if(freqs.length > 50)
-    {
-        alert("Maximum 50 frequencies.");
-        return null;
-    }
-
-    return freqs;
+function getFrequencies() {
+  let txt = document.getElementById("freqs").value;
+  let freqs = txt
+    .split(",")
+    .map(x => parseFloat(x.trim()))
+    .filter(x => !isNaN(x) && x > 0);
+    
+  if(freqs.length > 50) {
+    alert("Maximum 50 frequencies.");
+    return null;
+  }
+  return freqs;
 }
 
-function playFrequencies()
-{
-    stopFrequencies();
+function playFrequencies() {
+  stopFrequencies();
+  const freqs = getFrequencies();
+  if(!freqs || freqs.length === 0) {
+    alert("Enter at least one valid frequency.");
+    return;
+  }
 
-    const freqs = getFrequencies();
+  audioContext = new (window.AudioContext || window.webkitAudioContext)();
+  const masterGain = audioContext.createGain();
+  masterGain.gain.value = 0.5 / freqs.length;
+  masterGain.connect(audioContext.destination);
 
-    if(!freqs || freqs.length === 0)
-    {
-        alert("Enter at least one valid frequency.");
-        return;
-    }
+  oscillators = [];
+  freqs.forEach(freq => {
+    const osc = audioContext.createOscillator();
+    osc.type = "square";
+    osc.frequency.value = freq;
+    osc.connect(masterGain);
+    osc.start();
+    oscillators.push(osc);
+  });
 
-    audioContext = new (window.AudioContext || window.webkitAudioContext)();
-
-    const masterGain = audioContext.createGain();
-
-    masterGain.gain.value = 0.5 / freqs.length;
-
-    masterGain.connect(audioContext.destination);
-
-    oscillators = [];
-
-    freqs.forEach(freq =>
-    {
-        const osc = audioContext.createOscillator();
-
-        osc.type = "square";
-        osc.frequency.value = freq;
-
-        osc.connect(masterGain);
-
-        osc.start();
-
-        oscillators.push(osc);
-    });
-
-    document.getElementById("status").innerText =
-        "Playing " + freqs.length + " frequencies";
+  document.getElementById("status").innerText = "Playing " + freqs.length + " frequencies simultaneously";
 }
 
-function stopFrequencies()
-{
-    oscillators.forEach(o =>
-    {
-        try { o.stop(); } catch(e){}
-    });
+function playSequential() {
+  stopFrequencies();
+  const freqs = getFrequencies();
+  if(!freqs || freqs.length === 0) {
+    alert("Enter at least one valid frequency.");
+    return;
+  }
 
-    oscillators = [];
+  const durationMs = parseFloat(document.getElementById("stepDuration").value);
+  if(isNaN(durationMs) || durationMs <= 0) {
+    alert("Enter a valid step duration greater than 0.");
+    return;
+  }
 
-    if(audioContext)
-    {
-        audioContext.close();
-        audioContext = null;
+  audioContext = new (window.AudioContext || window.webkitAudioContext)();
+  const masterGain = audioContext.createGain();
+  masterGain.gain.value = 0.3;
+  masterGain.connect(audioContext.destination);
+
+  const osc = audioContext.createOscillator();
+  osc.type = "square";
+  osc.connect(masterGain);
+  oscillators.push(osc);
+
+  let index = 0;
+  osc.frequency.setValueAtTime(freqs[index], audioContext.currentTime);
+  osc.start();
+  document.getElementById("status").innerText = `Looping sequence: ${freqs[index]} Hz (${index + 1}/${freqs.length})`;
+
+  sequenceTimer = setInterval(() => {
+    index = (index + 1) % freqs.length;
+    if (audioContext) {
+      osc.frequency.setValueAtTime(freqs[index], audioContext.currentTime);
+      document.getElementById("status").innerText = `Looping sequence: ${freqs[index]} Hz (${index + 1}/${freqs.length})`;
     }
-
-    document.getElementById("status").innerText =
-        "Stopped";
+  }, durationMs);
 }
 
-function writeString(view, offset, string)
-{
-    for(let i=0;i<string.length;i++)
-    {
-        view.setUint8(offset+i, string.charCodeAt(i));
-    }
+function stopFrequencies() {
+  if(sequenceTimer) {
+    clearInterval(sequenceTimer);
+    sequenceTimer = null;
+  }
+  oscillators.forEach(o => {
+    try { o.stop(); } catch(e){}
+  });
+  oscillators = [];
+  if(audioContext) {
+    audioContext.close();
+    audioContext = null;
+  }
+  document.getElementById("status").innerText = "Stopped";
 }
 
-function exportWav()
-{
-    const freqs = getFrequencies();
-
-    if(!freqs || freqs.length===0)
-    {
-        alert("Enter at least one valid frequency.");
-        return;
-    }
-
-    document.getElementById("status").innerText =
-        "Generating WAV...";
-
-    setTimeout(() =>
-    {
-        const sampleRate = 44100;
-        const duration = 180; // 3 minutes
-
-        const numSamples = sampleRate * duration;
-
-        const buffer = new Int16Array(numSamples);
-
-        for(let i=0;i<numSamples;i++)
-        {
-            const t = i / sampleRate;
-
-            let sample = 0;
-
-            for(let f of freqs)
-            {
-                sample += Math.sin(
-                    2*Math.PI*f*t
-                ) >= 0 ? 1 : -1;
-            }
-
-            sample /= freqs.length;
-
-            buffer[i] = sample * 32767;
-        }
-
-        const wavBuffer = new ArrayBuffer(
-            44 + buffer.length * 2
-        );
-
-        const view = new DataView(wavBuffer);
-
-        writeString(view,0,'RIFF');
-        view.setUint32(4,36 + buffer.length*2,true);
-        writeString(view,8,'WAVE');
-
-        writeString(view,12,'fmt ');
-        view.setUint32(16,16,true);
-        view.setUint16(20,1,true);
-        view.setUint16(22,1,true);
-        view.setUint32(24,sampleRate,true);
-        view.setUint32(28,sampleRate*2,true);
-        view.setUint16(32,2,true);
-        view.setUint16(34,16,true);
-
-        writeString(view,36,'data');
-        view.setUint32(40,buffer.length*2,true);
-
-        let offset = 44;
-
-        for(let i=0;i<buffer.length;i++,offset+=2)
-        {
-            view.setInt16(offset,buffer[i],true);
-        }
-
-        const blob = new Blob(
-            [view],
-            {type:'audio/wav'}
-        );
-
-        const a = document.createElement("a");
-
-        a.href = URL.createObjectURL(blob);
-
-        let filename =
-            prompt(
-                "Enter WAV filename:",
-                "frequencies.wav"
-            );
-
-        if(!filename)
-            filename = "frequencies.wav";
-
-        if(!filename.toLowerCase().endsWith(".wav"))
-            filename += ".wav";
-
-        a.download = filename;
-
-        document.body.appendChild(a);
-
-        a.click();
-
-        document.body.removeChild(a);
-
-        URL.revokeObjectURL(a.href);
-
-        document.getElementById("status").innerText =
-            "WAV exported successfully";
-    },100);
+function writeString(view, offset, string) {
+  for(let i=0;i<string.length;i++) {
+    view.setUint8(offset+i, string.charCodeAt(i));
+  }
 }
 
+function exportWav() {
+  const freqs = getFrequencies();
+  if(!freqs || freqs.length===0) {
+    alert("Enter at least one valid frequency.");
+    return;
+  }
+
+  const durationMs = parseFloat(document.getElementById("stepDuration").value);
+  if(isNaN(durationMs) || durationMs <= 0) {
+    alert("Enter a valid step duration greater than 0.");
+    return;
+  }
+
+  document.getElementById("status").innerText = "Generating sequential WAV...";
+
+  setTimeout(() => {
+    const sampleRate = 44100;
+    const stepDurationSec = durationMs / 1000;
+    const totalDurationSec = freqs.length * stepDurationSec;
+    const numSamples = Math.round(sampleRate * totalDurationSec);
+    const buffer = new Int16Array(numSamples);
+
+    let phase = 0;
+
+    for(let i = 0; i < numSamples; i++) {
+      const t = i / sampleRate;
+      const currentFreqIndex = Math.min(Math.floor(t / stepDurationSec), freqs.length - 1);
+      const f = freqs[currentFreqIndex];
+
+      // Maintain continuous phase between frequency jumps to prevent clicks
+      phase += (2 * Math.PI * f) / sampleRate;
+      if (phase > 2 * Math.PI) {
+        phase -= 2 * Math.PI;
+      }
+
+      const sample = Math.sin(phase) >= 0 ? 0.8 : -0.8;
+      buffer[i] = sample * 32767;
+    }
+
+    const wavBuffer = new ArrayBuffer(44 + buffer.length * 2);
+    const view = new DataView(wavBuffer);
+
+    writeString(view,0,'RIFF');
+    view.setUint32(4,36 + buffer.length*2,true);
+    writeString(view,8,'WAVE');
+    writeString(view,12,'fmt ');
+    view.setUint32(16,16,true);
+    view.setUint16(20,1,true);
+    view.setUint16(22,1,true);
+    view.setUint32(24,sampleRate,true);
+    view.setUint32(28,sampleRate*2,true);
+    view.setUint16(32,2,true);
+    view.setUint16(34,16,true);
+    writeString(view,36,'data');
+    view.setUint32(40,buffer.length*2,true);
+
+    let offset = 44;
+    for(let i=0;i<buffer.length;i++,offset+=2) {
+      view.setInt16(offset,buffer[i],true);
+    }
+
+    const blob = new Blob([view], {type:'audio/wav'});
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+
+    let filename = prompt("Enter WAV filename:", "sequential_frequencies.wav");
+    if(!filename) filename = "sequential_frequencies.wav";
+    if(!filename.toLowerCase().endsWith(".wav")) filename += ".wav";
+
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(a.href);
+
+    document.getElementById("status").innerText = `WAV exported (${totalDurationSec.toFixed(3)}s total)`;
+  },100);
+}
 </script>
 
 </body>
