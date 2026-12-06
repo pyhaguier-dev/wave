@@ -45,7 +45,7 @@ button{
 
 <h2>Square Wave Frequency Mixer</h2>
 
-<p>Enter up to 50 frequencies separated by commas:</p>
+<p>Enter frequencies separated by commas:</p>
 
 <textarea id="freqs">
 5170,3000,2720,2489,1800,1600,1550,1500,880,832,802,787,776,727,666,650,646,600,465,190,95,47.5,20,7.83,10000,396, 417, 528, 639, 741, 852, 963
@@ -59,7 +59,9 @@ button{
 <button onclick="playFrequencies()">PLAY ALL (MIX)</button>
 <button onclick="playSequential()">PLAY ONE BY ONE (LOOP)</button>
 <button onclick="stopFrequencies()">STOP</button>
-<button onclick="exportWav()">EXPORT WAV (1 CYCLE)</button>
+<br>
+<button onclick="exportSequentialWav()">EXPORT WAV SEQUENCE (1 CYCLE)</button>
+<button onclick="exportMixWav()">EXPORT WAV MIX (1 min)</button>
 
 <div id="status"></div>
 
@@ -75,10 +77,6 @@ function getFrequencies() {
     .map(x => parseFloat(x.trim()))
     .filter(x => !isNaN(x) && x > 0);
     
-  if(freqs.length > 50) {
-    alert("Maximum 50 frequencies.");
-    return null;
-  }
   return freqs;
 }
 
@@ -168,9 +166,49 @@ function writeString(view, offset, string) {
   }
 }
 
-function exportWav() {
+function downloadWavBuffer(buffer, sampleRate, defaultFilename, statusMessage) {
+  const wavBuffer = new ArrayBuffer(44 + buffer.length * 2);
+  const view = new DataView(wavBuffer);
+
+  writeString(view, 0, 'RIFF');
+  view.setUint32(4, 36 + buffer.length * 2, true);
+  writeString(view, 8, 'WAVE');
+  writeString(view, 12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeString(view, 36, 'data');
+  view.setUint32(40, buffer.length * 2, true);
+
+  let offset = 44;
+  for(let i = 0; i < buffer.length; i++, offset += 2) {
+    view.setInt16(offset, buffer[i], true);
+  }
+
+  const blob = new Blob([view], {type: 'audio/wav'});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+
+  let filename = prompt("Enter WAV filename:", defaultFilename);
+  if(!filename) filename = defaultFilename;
+  if(!filename.toLowerCase().endsWith(".wav")) filename += ".wav";
+
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(a.href);
+
+  document.getElementById("status").innerText = statusMessage;
+}
+
+function exportSequentialWav() {
   const freqs = getFrequencies();
-  if(!freqs || freqs.length===0) {
+  if(!freqs || freqs.length === 0) {
     alert("Enter at least one valid frequency.");
     return;
   }
@@ -184,7 +222,7 @@ function exportWav() {
   document.getElementById("status").innerText = "Generating sequential WAV...";
 
   setTimeout(() => {
-    const sampleRate = 44100;
+    const sampleRate = 384000;
     const stepDurationSec = durationMs / 1000;
     const totalDurationSec = freqs.length * stepDurationSec;
     const numSamples = Math.round(sampleRate * totalDurationSec);
@@ -197,7 +235,6 @@ function exportWav() {
       const currentFreqIndex = Math.min(Math.floor(t / stepDurationSec), freqs.length - 1);
       const f = freqs[currentFreqIndex];
 
-      // Maintain continuous phase between frequency jumps to prevent clicks
       phase += (2 * Math.PI * f) / sampleRate;
       if (phase > 2 * Math.PI) {
         phase -= 2 * Math.PI;
@@ -207,44 +244,47 @@ function exportWav() {
       buffer[i] = sample * 32767;
     }
 
-    const wavBuffer = new ArrayBuffer(44 + buffer.length * 2);
-    const view = new DataView(wavBuffer);
+    downloadWavBuffer(
+      buffer, 
+      sampleRate, 
+      "sequential_frequencies.wav", 
+      `Sequential WAV exported (${totalDurationSec.toFixed(3)}s total)`
+    );
+  }, 100);
+}
 
-    writeString(view,0,'RIFF');
-    view.setUint32(4,36 + buffer.length*2,true);
-    writeString(view,8,'WAVE');
-    writeString(view,12,'fmt ');
-    view.setUint32(16,16,true);
-    view.setUint16(20,1,true);
-    view.setUint16(22,1,true);
-    view.setUint32(24,sampleRate,true);
-    view.setUint32(28,sampleRate*2,true);
-    view.setUint16(32,2,true);
-    view.setUint16(34,16,true);
-    writeString(view,36,'data');
-    view.setUint32(40,buffer.length*2,true);
+function exportMixWav() {
+  const freqs = getFrequencies();
+  if(!freqs || freqs.length === 0) {
+    alert("Enter at least one valid frequency.");
+    return;
+  }
 
-    let offset = 44;
-    for(let i=0;i<buffer.length;i++,offset+=2) {
-      view.setInt16(offset,buffer[i],true);
+  document.getElementById("status").innerText = "Generating 1-minute mix WAV...";
+
+  setTimeout(() => {
+    const sampleRate = 384000;
+    const duration = 60; // 1 minute
+    const numSamples = sampleRate * duration;
+    const buffer = new Int16Array(numSamples);
+
+    for(let i = 0; i < numSamples; i++) {
+      const t = i / sampleRate;
+      let sample = 0;
+      for(let f of freqs) {
+        sample += Math.sin(2 * Math.PI * f * t) >= 0 ? 1 : -1;
+      }
+      sample /= freqs.length;
+      buffer[i] = sample * 32767;
     }
 
-    const blob = new Blob([view], {type:'audio/wav'});
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-
-    let filename = prompt("Enter WAV filename:", "sequential_frequencies.wav");
-    if(!filename) filename = "sequential_frequencies.wav";
-    if(!filename.toLowerCase().endsWith(".wav")) filename += ".wav";
-
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(a.href);
-
-    document.getElementById("status").innerText = `WAV exported (${totalDurationSec.toFixed(3)}s total)`;
-  },100);
+    downloadWavBuffer(
+      buffer, 
+      sampleRate, 
+      "mixed_frequencies_1min.wav", 
+      `1-minute Mix WAV exported (${freqs.length} frequencies)`
+    );
+  }, 100);
 }
 </script>
 
